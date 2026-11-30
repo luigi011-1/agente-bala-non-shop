@@ -461,6 +461,26 @@ def conferir_fala(ws, fala, sobra=None):
             probs.append(f'faltou "{r}"')
     return probs, []
 
+RE_TROCOU = re.compile(r'^trocou "([^"]+)" por "([^"]+)"$')
+
+
+def _com_trocas_de_palavra(permitidos):
+    """Exceção em frase ("and comment" -> "in comment") também cobre a troca palavra a palavra que o motor
+    relata ("and" -> "in"). Só vale no take autorizado (hash + roteiro com a frase)."""
+    saida = set(permitidos)
+    for p in permitidos:
+        m = RE_TROCOU.match(p)
+        if not m:
+            continue
+        de, para = m.group(1).split(), m.group(2).split()
+        if len(de) < 2 or len(de) != len(para):
+            continue
+        for x, y in zip(de, para):
+            if x != y:
+                saida.add(f'trocou "{x}" por "{y}"')
+    return saida
+
+
 def aplicar_excecoes_fala(f, problemas, fala, registro):
     """Exceções pontuais autorizadas: arquivo, hash, roteiro e divergência devem coincidir.
     Nunca enfraquece a comparação lexical geral nem permite novas divergências."""
@@ -473,7 +493,7 @@ def aplicar_excecoes_fala(f, problemas, fala, registro):
             digest.update(bloco)
     if digest.hexdigest() != item.get("sha256"):
         return problemas, []
-    permitidos = set(item.get("allowed_problems", []))
+    permitidos = _com_trocas_de_palavra(item.get("allowed_problems", []))
     aceitos = [p for p in problemas if p in permitidos]
     return [p for p in problemas if p not in permitidos], aceitos
 
