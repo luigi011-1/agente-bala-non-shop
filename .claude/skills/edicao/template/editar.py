@@ -793,6 +793,35 @@ def um_trecho(arg):
     open(f"{fixo}.key", "w").write(chave)
     return fixo, n
 
+TETO_MB = 100
+ALVO_MB = 96  # margem para o container e a variação do encoder
+
+
+def _caber_no_teto(saida, duracao_s):
+    """Vídeo longo (>~95s) passava de 100 MB e reprovava sempre. Só quando passa de ALVO_MB,
+    recodifica o vídeo com taxa calculada para caber (áudio copiado, legenda já queimada)."""
+    mb = os.path.getsize(saida) / 1e6
+    if mb <= ALVO_MB or duracao_s <= 0:
+        return
+    try:  # duração real do arquivo (com 1,1x embutido ela é menor que a da base)
+        duracao_s = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of",
+                                          "csv=p=0", saida], capture_output=True, text=True).stdout.strip()) or duracao_s
+    except (ValueError, OSError):
+        pass
+    kbps_audio = 192
+    kbps_video = int(ALVO_MB * 8000 / duracao_s) - kbps_audio
+    tmp_saida = saida + ".teto.mp4"
+    usa_vt = sys.platform == "darwin"
+    v_enc = (["-c:v", "h264_videotoolbox", "-b:v", f"{kbps_video}k", "-maxrate", f"{kbps_video}k",
+              "-bufsize", f"{kbps_video * 2}k", "-profile:v", "high"]
+             if usa_vt else ["-c:v", "libx264", "-b:v", f"{kbps_video}k", "-preset", "veryfast"])
+    sh(["ffmpeg", "-y", "-loglevel", "error", "-i", saida, *v_enc, "-pix_fmt", "yuv420p",
+        "-c:a", "copy", "-movflags", "+faststart", tmp_saida])
+    novo_mb = os.path.getsize(tmp_saida) / 1e6
+    log(f"   teto {TETO_MB} MB: {mb:.1f} MB -> {novo_mb:.1f} MB ({kbps_video} kbps)")
+    os.replace(tmp_saida, saida)
+
+
 def montar_base(segs, src, tmp):
     assinaturas = {arquivo: _assinatura_conteudo(arquivo) for arquivo in set(src.values())}
     trabalhos = [(i, s, src[s["k"]], tmp, assinaturas[src[s["k"]]]) for i, s in enumerate(segs)]
@@ -1548,6 +1577,7 @@ def main():
         # O orquestrador só dispensa sua segunda passada após confirmação do render.
         with open(f"{tmp}/acelerado_1_1.json", "w", encoding="utf-8") as marcador:
             json.dump({"saida": saida, "fator": 1.1}, marcador)
+    _caber_no_teto(saida, total)
     heard = ws
 
     log("7/7 conferências")
