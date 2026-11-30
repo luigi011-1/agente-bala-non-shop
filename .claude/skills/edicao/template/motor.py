@@ -648,6 +648,10 @@ def _n_in(ins):
     return sum(1 for x in ins if x == "-i")
 
 
+TETO_ENTREGA_MB = 96  # margem sob o teto de 100 MB da entrega
+KBPS_TIPICO_Q68 = 13000  # q:v 68 no M2 em 1080x1920 30fps
+
+
 def render_final(base, lista_leg, mix, total, saida, flashes=(), selos=None, camadas=(), leg_y=0,
                  acelerar_1_1=False):
     """Um passe: base 1080p + clipes curtos de zoom de pico + camadas transparentes da HyperFrames + faixa de
@@ -697,6 +701,13 @@ def render_final(base, lista_leg, mix, total, saida, flashes=(), selos=None, cam
         ult, audio = "v11", "a11"
     v_enc = (["-c:v", "h264_videotoolbox", "-q:v", "68", "-profile:v", "high"]
              if usa_vt else ["-c:v", "libx264", "-crf", "17", "-preset", "veryfast", "-threads", "2", "-profile:v", "high"])
+    dur_saida = total / 1.1 if acelerar_1_1 else total
+    kbps_teto = int(TETO_ENTREGA_MB * 8000 / max(dur_saida, 1)) - 192
+    if usa_vt and kbps_teto < KBPS_TIPICO_Q68:
+        # Vídeo longo: q:v 68 (~12,5 Mbps) passaria de 100 MB e obrigava um 2º encode inteiro.
+        # Já sai na taxa que cabe no teto, num passe só.
+        v_enc = ["-c:v", "h264_videotoolbox", "-b:v", f"{kbps_teto}k", "-maxrate", f"{kbps_teto}k",
+                 "-bufsize", f"{kbps_teto * 2}k", "-profile:v", "high"]
     _sh(["ffmpeg", "-y", "-loglevel", "error", "-filter_threads", "4", "-filter_complex_threads", "4", *ins,
          "-filter_complex", ";".join(fil), "-map", f"[{ult}]", "-map", f"[{audio}]" if acelerar_1_1 else audio,
          "-t", f"{total / 1.1 if acelerar_1_1 else total:.3f}", *v_enc,

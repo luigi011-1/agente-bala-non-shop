@@ -1099,7 +1099,7 @@ def sheet(video, tempos, saida, cols=12, larg=120):
         Image.new("RGB", (larg, int(larg * H / W)), (0, 0, 0)).save(saida)
         return
     # Busca direta por corte (-ss antes de -i) em vez de decodificar o vídeo 1080p inteiro quadro a quadro
-    hw_in = ["-hwaccel", "videotoolbox"] if sys.platform == "darwin" else []
+    hw_in = []  # conferências decodificam trechos curtos: CPU é instantâneo e não espera o decoder de hardware ocupado (Flow/AdsPower)
     ins, fil = [], []
     for idx_t, t in enumerate(tempos):
         t0_c = max(0.0, t - 0.10)
@@ -1603,7 +1603,7 @@ def main():
     log("7/7 conferências")
     cortes = [s["o"] for s in segs[1:]]
     mb = os.path.getsize(saida) / 1e6
-    hw_in = ["-hwaccel", "videotoolbox"] if sys.platform == "darwin" else []
+    hw_in = []  # conferências decodificam trechos curtos: CPU é instantâneo e não espera o decoder de hardware ocupado (Flow/AdsPower)
     with cf.ThreadPoolExecutor(max_workers=4) as ex_sh:
         f_fa = ex_sh.submit(fantasmas, f"{tmp}/assets/base.mp4", [round(c * FPS) for c in cortes], segs, src)
         f_si = ex_sh.submit(silencios, f"{tmp}/voz.wav")
