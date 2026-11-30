@@ -648,7 +648,8 @@ def _n_in(ins):
     return sum(1 for x in ins if x == "-i")
 
 
-def render_final(base, lista_leg, mix, total, saida, flashes=(), selos=None, camadas=(), leg_y=0):
+def render_final(base, lista_leg, mix, total, saida, flashes=(), selos=None, camadas=(), leg_y=0,
+                 acelerar_1_1=False):
     """Um passe: base 1080p + clipes curtos de zoom de pico + camadas transparentes da HyperFrames + faixa de
     legendas + selos + flash + mix -> H.264, 30 fps. `lista_leg` None = sem legenda Pillow."""
     import json
@@ -689,11 +690,16 @@ def render_final(base, lista_leg, mix, total, saida, flashes=(), selos=None, cam
         ult = f"vf{i}"
     if not fil:
         fil = ["[0:v]null[vn]"]; ult = "vn"
+    audio = "1:a"
+    if acelerar_1_1:
+        # Acelera depois de compor legenda e efeitos, no mesmo encode H.264 final.
+        fil += [f"[{ult}]setpts=PTS/1.1[v11]", "[1:a]atempo=1.1[a11]"]
+        ult, audio = "v11", "a11"
     v_enc = (["-c:v", "h264_videotoolbox", "-q:v", "68", "-profile:v", "high"]
              if usa_vt else ["-c:v", "libx264", "-crf", "17", "-preset", "veryfast", "-threads", "2", "-profile:v", "high"])
     _sh(["ffmpeg", "-y", "-loglevel", "error", "-filter_threads", "4", "-filter_complex_threads", "4", *ins,
-         "-filter_complex", ";".join(fil), "-map", f"[{ult}]", "-map", "1:a",
-         "-t", f"{total:.3f}", *v_enc,
+         "-filter_complex", ";".join(fil), "-map", f"[{ult}]", "-map", f"[{audio}]" if acelerar_1_1 else audio,
+         "-t", f"{total / 1.1 if acelerar_1_1 else total:.3f}", *v_enc,
          "-pix_fmt", "yuv420p", "-r", str(FPS), "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", saida])
 
 

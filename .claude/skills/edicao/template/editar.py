@@ -18,8 +18,10 @@ Regras e porquês: docs/pos-producao-edicao-regras.md. Nada aqui muda o estilo a
 import argparse, concurrent.futures as cf, difflib, glob, hashlib, json, os, re, shutil, subprocess, sys, time
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
+_REPO_DEFAULT = os.path.abspath(os.path.join(AQUI, "../../../.."))
+_REPO_ENV = os.path.abspath(os.environ.get("EDICAO_REPO") or _REPO_DEFAULT)
 # motor v4 precisa de WhisperX e Pillow, que estão no .venv-operacao: se este Python não tem, roda de novo nele
-_VENV = os.path.abspath(os.path.join(AQUI, "../../../..", ".venv-operacao", "bin", "python"))
+_VENV = os.path.abspath(os.path.join(_REPO_ENV, ".venv-operacao", "bin", "python"))
 try:
     import PIL, whisperx  # noqa: F401
 except ImportError:
@@ -29,7 +31,8 @@ sys.path.insert(0, AQUI)
 import motor  # noqa: E402
 import plano_editorial  # noqa: E402
 PLANO_EDITORIAL = None  # opt-in por produção, nunca herdado pela Auraly
-REPO = os.path.abspath(os.path.join(AQUI, "../../../.."))
+REPO = _REPO_ENV
+PRODUCAO_DIR = os.path.abspath(os.environ.get("EDICAO_PRODUCAO") or os.path.join(REPO, "producao"))
 # nuvem: /mnt/project-files; Mac: edicao/musicas do repo (teste no Mac, 2026-10-09: ficava sem achar a faixa)
 MUSICAS = os.environ.get("EDICAO_MUSICAS") or next(
     (p for p in ("/mnt/project-files/edicao/musicas", os.path.join(REPO, "edicao/musicas")) if glob.glob(f"{p}/*.mp3")),
@@ -189,28 +192,154 @@ def _obter_modelo(usar_small=False):
             _modelo = WhisperModel("base.en" if IDIOMA == "en" else "base", device="cpu", compute_type="int8", cpu_threads=2)
         return _modelo
 
+_sha_arq_cache = {}
+def _sha256_arquivo(f):
+    real = os.path.abspath(f)
+    try:
+        st = os.stat(real)
+        chave = (real, st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
+    if chave in _sha_arq_cache:
+        return _sha_arq_cache[chave]
+    try:
+        h = hashlib.sha256()
+        with open(real, "rb") as fh:
+            while True:
+                bloco = fh.read(262144)
+                if not bloco:
+                    break
+                h.update(bloco)
+        dig = h.hexdigest()
+        _sha_arq_cache[chave] = dig
+        return dig
+    except OSError:
+        return None
+
+
+_checagem_itens_cache = {}
+def _carregar_checagem_pasta(pasta, caminho_forcado=None):
+    arq = caminho_forcado or os.path.join(pasta, "checagem.json")
+    chave = os.path.abspath(arq)
+    if chave in _checagem_itens_cache:
+        return _checagem_itens_cache[chave]
+    mapa = {}
+    if os.path.isfile(arq):
+        try:
+            dados = json.load(open(arq, encoding="utf-8"))
+            if isinstance(dados, dict):
+                for k_c, item in dados.items():
+                    if isinstance(item, dict):
+                        nome = os.path.basename(item.get("arquivo") or f"c{int(k_c):02d}.mp4")
+                        mapa[nome] = item
+                        if item.get("arquivo"):
+                            mapa[os.path.abspath(item["arquivo"])] = item
+        except Exception:
+            pass
+    _checagem_itens_cache[chave] = mapa
+    return mapa
+
+
+_TRANSCRICAO_STATS = {"reaproveitados": 0, "transcritos": 0}
+_CHECAGEM_ARQ = None
+
+
+def _cache_palavras_valido(dw, f, st):
+    if not isinstance(dw, dict) or not isinstance(dw.get("out"), list):
+        return False
+    idioma_reg = dw.get("idioma")
+    if idioma_reg and idioma_reg != IDIOMA:
+        return False
+    sha_reg = dw.get("sha256")
+    if sha_reg:
+        return _sha256_arquivo(f) == sha_reg
+    mns_reg = dw.get("mtime_ns")
+    sz_reg = dw.get("size")
+    if mns_reg is not None and sz_reg is not None:
+        return st.st_mtime_ns == mns_reg and st.st_size == sz_reg
+    return dw.get("k") == f"{int(st.st_mtime)}:{st.st_size}:{IDIOMA}"
+
+
+def _words_de_checagem(f, st, usar_small=False):
+    pasta = os.path.dirname(os.path.abspath(f))
+    mapa = _carregar_checagem_pasta(pasta, _CHECAGEM_ARQ)
+    if not mapa:
+        return None
+    item = mapa.get(os.path.abspath(f)) or mapa.get(os.path.basename(f))
+    if not isinstance(item, dict):
+        return None
+    idioma_chk = item.get("idioma") or IDIOMA
+    if idioma_chk != IDIOMA:
+        return None
+    sha_reg = item.get("orig_sha256") or item.get("sha256")
+    mns_reg = item.get("orig_mtime_ns")
+    sz_reg = item.get("orig_size")
+    if sha_reg:
+        if _sha256_arquivo(f) != sha_reg:
+            return None
+    elif mns_reg is not None and sz_reg is not None:
+        if st.st_mtime_ns != mns_reg or st.st_size != sz_reg:
+            return None
+    else:
+        return None
+    if usar_small:
+        wlist = item.get("words_small") if isinstance(item.get("words_small"), list) else (
+            item.get("words") if item.get("modelo") == "small" and isinstance(item.get("words"), list) else None
+        )
+    else:
+        wlist = item.get("words_base") if isinstance(item.get("words_base"), list) else (
+            item.get("words") if item.get("modelo", "base") == "base" and isinstance(item.get("words"), list) else None
+        )
+    if not wlist:
+        return None
+    return wlist
+
+
 def palavras(f, usar_small=False):
     cache_w = f"{f}.words{'.sm' if usar_small else ''}.json"
+    st = None
     try:
         st = os.stat(f)
-        chave_w = f"{int(st.st_mtime)}:{st.st_size}:{IDIOMA}"
         if os.path.exists(cache_w):
-            dw = json.load(open(cache_w))
-            if dw.get("k") == chave_w and "out" in dw:
+            dw = json.load(open(cache_w, encoding="utf-8"))
+            if _cache_palavras_valido(dw, f, st):
+                _TRANSCRICAO_STATS["reaproveitados"] += 1
                 return dw["out"]
+        w_chk = _words_de_checagem(f, st, usar_small=usar_small)
+        if w_chk is not None:
+            sha_f = _sha256_arquivo(f)
+            try:
+                tmp_cw = f"{cache_w}.{os.getpid()}.tmp"
+                with open(tmp_cw, "w", encoding="utf-8") as fh:
+                    json.dump({
+                        "k": f"{st.st_mtime_ns}:{st.st_size}:{IDIOMA}",
+                        "mtime_ns": st.st_mtime_ns, "size": st.st_size, "sha256": sha_f,
+                        "idioma": IDIOMA, "origem": "checagem.json", "out": w_chk,
+                    }, fh, ensure_ascii=False)
+                os.replace(tmp_cw, cache_w)
+            except Exception:
+                pass
+            _TRANSCRICAO_STATS["reaproveitados"] += 1
+            return w_chk
     except Exception:
-        chave_w = None
+        st = None
     wav = motor.wav16k(f)
     if not wav:
         return []  # sem trilha de áudio: take mudo
     mod = _obter_modelo(usar_small=usar_small)
     segs, _ = mod.transcribe(wav, language=IDIOMA, word_timestamps=True, beam_size=1)
     out = [[w.word.strip(), round(w.start, 3), round(w.end, 3)] for s in segs for w in s.words]
-    if chave_w:
+    _TRANSCRICAO_STATS["transcritos"] += 1
+    if st is not None:
         try:
+            sha_f = _sha256_arquivo(f)
             tmp_cw = f"{cache_w}.{os.getpid()}.tmp"
-            with open(tmp_cw, "w") as fh:
-                json.dump({"k": chave_w, "out": out}, fh)
+            with open(tmp_cw, "w", encoding="utf-8") as fh:
+                json.dump({
+                    "k": f"{st.st_mtime_ns}:{st.st_size}:{IDIOMA}",
+                    "mtime_ns": st.st_mtime_ns, "size": st.st_size, "sha256": sha_f,
+                    "idioma": IDIOMA, "out": out,
+                }, fh, ensure_ascii=False)
             os.replace(tmp_cw, cache_w)
         except Exception:
             pass
@@ -222,16 +351,16 @@ FALA = re.compile(r'(?:speaks|frase|says|line)[^"\n]{0,140}?:\s*"([^"]{12,})"', 
 
 def falas_por_producao(forcada=None):
     if forcada:
-        pasta_direta = os.path.join(REPO, "producao", os.path.basename(os.path.normpath(forcada)))
+        pasta_direta = os.path.join(PRODUCAO_DIR, os.path.basename(os.path.normpath(forcada)))
         if os.path.isdir(pasta_direta):
             fontes = glob.glob(f"{pasta_direta}/**/*.md", recursive=True)
         else:
-            fontes = glob.glob(f"{REPO}/producao/*/**/*.md", recursive=True) + glob.glob(f"{ENTREGAS}/**/*.md", recursive=True)
+            fontes = glob.glob(f"{PRODUCAO_DIR}/*/**/*.md", recursive=True) + glob.glob(f"{ENTREGAS}/**/*.md", recursive=True)
     else:
-        fontes = glob.glob(f"{REPO}/producao/*/**/*.md", recursive=True) + glob.glob(f"{ENTREGAS}/**/*.md", recursive=True)
+        fontes = glob.glob(f"{PRODUCAO_DIR}/*/**/*.md", recursive=True) + glob.glob(f"{ENTREGAS}/**/*.md", recursive=True)
     prod = {}
     for f in fontes:
-        if "/_" in f.replace(REPO, "").replace(ENTREGAS, ""):
+        if "/_" in f.replace(PRODUCAO_DIR, "").replace(REPO, "").replace(ENTREGAS, ""):
             continue
         try:
             txt = open(f, encoding="utf8", errors="ignore").read()
@@ -605,11 +734,44 @@ def segmentos(takes, words, ramp, alinhado=None):
         s["o"] = o; s["d"] = (s["b"] - s["a"]) / s["sp"]; o += s["d"]
     return segs
 
-def um_trecho(arg):
-    i, s, src, tmp = arg
-    fixo = f"{tmp}/segf{i:03d}.mkv"
+def _assinatura_conteudo(arquivo):
+    """Assinatura dos bytes, inclusive quando tamanho e mtime foram preservados."""
+    h = hashlib.sha256()
+    with open(arquivo, "rb") as entrada:
+        for bloco in iter(lambda: entrada.read(1024 * 1024), b""):
+            h.update(bloco)
+    return h.hexdigest()
+
+def _checkpoint_aprovado_valido(d_ap, f, real_f, mtime_ns, size, sha256, idioma, fala_norm, exc_sig):
+    final = d_ap.get("final_take")
+    if final == f:
+        final_ok = True
+    elif final and os.path.exists(final):
+        st = os.stat(final)
+        final_ok = (st.st_mtime_ns == d_ap.get("final_mtime_ns")
+                    and st.st_size == d_ap.get("final_size")
+                    and _assinatura_conteudo(final) == d_ap.get("final_sha256"))
+    else:
+        final_ok = False
+    return (final_ok and d_ap.get("file") == real_f and d_ap.get("mtime_ns") == mtime_ns
+            and d_ap.get("size") == size and d_ap.get("sha256") == sha256
+            and d_ap.get("idioma") == idioma and d_ap.get("fala_norm") == fala_norm
+            and d_ap.get("exc_sig") == exc_sig)
+
+def _chave_trecho(s, src, tmp, conteudo):
     n = max(1, round(s["d"] * FPS))
-    chave = json.dumps([s.get("a"), s.get("b"), s.get("sp"), s.get("mute"), src, FPS, W, H, "v4_fast", n])
+    try:
+        st_s = os.stat(src)
+        sig_src = [st_s.st_mtime_ns, st_s.st_size]
+    except OSError:
+        sig_src = [0, 0]
+    chave = json.dumps([s.get("a"), s.get("b"), s.get("sp"), s.get("mute"), src, sig_src, conteudo, FPS, W, H, "v4_fast", n])
+    h_seg = hashlib.md5(chave.encode("utf-8")).hexdigest()[:12]
+    return f"{tmp}/segf_{h_seg}.mkv", chave, n
+
+def um_trecho(arg):
+    _, s, src, tmp, conteudo = arg
+    fixo, chave, n = _chave_trecho(s, src, tmp, conteudo)
     if os.path.exists(fixo) and os.path.exists(f"{fixo}.key") and open(f"{fixo}.key").read() == chave:
         # rodada repetida na mesma pasta de trabalho: reaproveita o trecho já montado
         return fixo, n
@@ -632,7 +794,15 @@ def um_trecho(arg):
     return fixo, n
 
 def montar_base(segs, src, tmp):
-    trabalhos = [(i, s, src[s["k"]], tmp) for i, s in enumerate(segs)]
+    assinaturas = {arquivo: _assinatura_conteudo(arquivo) for arquivo in set(src.values())}
+    trabalhos = [(i, s, src[s["k"]], tmp, assinaturas[src[s["k"]]]) for i, s in enumerate(segs)]
+    reap_seg = sum(
+        1 for _, s, s_arq, _, conteudo in trabalhos
+        for fx_t, ch_t, _ in (_chave_trecho(s, s_arq, tmp, conteudo),)
+        if os.path.exists(fx_t) and os.path.exists(f"{fx_t}.key") and open(f"{fx_t}.key").read() == ch_t
+    )
+    if reap_seg:
+        log(f"   montar_base: {reap_seg}/{len(trabalhos)} trechos reaproveitados sem re-cortar")
     # EDICAO_WORKERS: o fila_edicao.py roda 3 vídeos juntos e limita cada um a 3 trechos (Luigi, 2026-10-15)
     with cf.ThreadPoolExecutor(max_workers=int(os.environ.get("EDICAO_WORKERS") or os.cpu_count() or 4)) as ex:
         res = list(ex.map(um_trecho, trabalhos))
@@ -912,6 +1082,7 @@ def main():
     ap.add_argument("--legenda-gancho", type=int, default=None, help="com --legenda-fixa: topo da legenda nos takes de --up (gancho), longe do herói")
     ap.add_argument("--nome", default=None); ap.add_argument("--trabalho", default=None)
     ap.add_argument("--excecoes-fala", help="JSON de exceções explícitas por arquivo/hash/roteiro; sem alterar prompts")
+    ap.add_argument("--checagem", default=None, help="JSON de checagem prévia com words/timestamps por cena")
     ap.add_argument("--nota-minima", type=float, default=0.85)
     ap.add_argument("--insert", type=float, default=INSERT, help="segundos de cada insert mudo, na ação (0 = inteiro)")
     # acabamento HyperFrames (Luigi, 2026-10-10: priorizar o que o repositório HyperFrames oferece), ver acabamento.py
@@ -923,6 +1094,7 @@ def main():
     ap.add_argument("--fonte-pico", default="auto", help="auto, anton, serifada ou montserrat")
     ap.add_argument("--sem-zoom", action="store_true"); ap.add_argument("--grao", action="store_true")
     a = ap.parse_args()
+    globals()["_CHECAGEM_ARQ"] = a.checagem
     globals()["PLANO_EDITORIAL"] = plano_editorial.carregar_plano(a.plano_editorial) if a.plano_editorial else None
     globals()["IDIOMA"] = a.idioma
     motor.IDIOMA = a.idioma
@@ -965,6 +1137,7 @@ def main():
         with cf.ThreadPoolExecutor(max_workers=min(4, max(1, len(arquivos_com_audio)))) as ex_w:
             list(ex_w.map(motor.rms10, arquivos_com_audio))
     w_arq = {f: (palavras(f) if f in arquivos_com_audio else []) for f in arquivos}
+    log(f"   transcrições: {_TRANSCRICAO_STATS['reaproveitados']} reaproveitadas, {_TRANSCRICAO_STATS['transcritos']} transcritas")
     d_arq = {f: " ".join(w for w, _, _ in w_arq[f]) for f in arquivos}
     falantes = {f: t for f, t in d_arq.items() if len(norm(t)) >= 2}
     if not falantes: sys.exit("Nenhum take com fala")
@@ -972,8 +1145,19 @@ def main():
     log("2/7 achando o roteiro e a ordem dos takes pela fala")
     achado = achar_roteiro(falantes, a.producao)
     if not achado or achado[3] < a.nota_minima:
-        # Se base.en ficou abaixo da nota mínima, re-transcreve com small.en
-        w_arq = {f: (palavras(f, usar_small=True) if f in arquivos_com_audio else []) for f in arquivos}
+        # Se base.en ficou abaixo da nota mínima, re-transcreve com small.en apenas takes que não bateram 100% após exceções
+        falas_cand = achado[2] if achado else {}
+        retrans_2 = 0
+        for f in arquivos_com_audio:
+            fala_cand = falas_cand.get(f)
+            if fala_cand is not None:
+                p_cand, _ = conferir_fala(w_arq[f], fala_cand)
+                p_cand, _ = aplicar_excecoes_fala(f, p_cand, fala_cand, excecoes)
+                if not p_cand:
+                    continue
+            w_arq[f] = palavras(f, usar_small=True)
+            retrans_2 += 1
+        log(f"   roteiro 2/7: small.en isolado em {retrans_2}/{len(arquivos_com_audio)} takes")
         d_arq = {f: " ".join(w for w, _, _ in w_arq[f]) for f in arquivos}
         falantes = {f: t for f, t in d_arq.items() if len(norm(t)) >= 2}
         achado = achar_roteiro(falantes, a.producao) if falantes else None
@@ -1030,10 +1214,57 @@ def main():
 
     log("3/7 conferindo a fala de cada take, palavra por palavra")
     erros_fala, aparados, avisos_escuta = [], [], []
+    diretos_100, retrans_small_isol, reaproveitados_3 = 0, 0, 0
     for k in sorted(falas):
         f = dict(takes)[k]
+        real_f = os.path.realpath(f)
+        try:
+            st_f3 = os.stat(f)
+            mtime_f3, size_f3 = st_f3.st_mtime_ns, st_f3.st_size
+            conteudo_f3 = _assinatura_conteudo(f)
+        except OSError:
+            mtime_f3, size_f3 = 0, 0
+            conteudo_f3 = None
+        exc_sig = hashlib.sha256(json.dumps(excecoes.get(real_f), sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+        fala_norm = " ".join(norm(falas[k]))
+        arq_ap3 = f"{tmp}/aprovado_3_{k}.json"
+        if os.path.exists(arq_ap3):
+            try:
+                d_ap = json.load(open(arq_ap3, encoding="utf-8"))
+                fin_ap = d_ap.get("final_take")
+                if _checkpoint_aprovado_valido(d_ap, f, real_f, mtime_f3, size_f3,
+                                               conteudo_f3, IDIOMA, fala_norm, exc_sig):
+                    words[k] = d_ap["words"]
+                    ditos[k] = d_ap["ditos"]
+                    esc = d_ap.get("esc") or []
+                    aceitos = d_ap.get("aceitos") or []
+                    if fin_ap != f:
+                        takes = [(i, fin_ap if i == k else g) for i, g in takes]
+                    if d_ap.get("aparado"):
+                        aparados.append(d_ap["aparado"])
+                    if d_ap.get("aviso_trechos"):
+                        avisos_escuta.append(d_ap["aviso_trechos"])
+                    if aceitos:
+                        rel.append(f"- Exceção autorizada por Luigi, take {k}: {'; '.join(aceitos)}; áudio original mantido, legenda do roteiro aprovado.")
+                    avisos_escuta += [f"{k}. escuta do whisper, conferir no vídeo: {e}" for e in esc]
+                    if d_ap.get("direto", True):
+                        diretos_100 += 1
+                    else:
+                        retrans_small_isol += 1
+                    reaproveitados_3 += 1
+                    continue
+            except Exception:
+                pass
+        aviso_trechos_k = None
+        aparado_k = None
+        final_take_k = f
         probs, esc = conferir_fala(words[k], falas[k])
         probs, aceitos = aplicar_excecoes_fala(f, probs, falas[k], excecoes)
+        eh_direto = not probs
+        if eh_direto:
+            diretos_100 += 1
+        else:
+            retrans_small_isol += 1
         if any(p.startswith(("faltou", "trocou")) for p in probs):
             # fallback rápido para small.en no take inteiro antes de fatiar por trechos
             w_sm = palavras(f, usar_small=True)
@@ -1047,8 +1278,9 @@ def main():
             probs2, esc2 = conferir_fala(w2, falas[k])
             probs2, aceitos2 = aplicar_excecoes_fala(f, probs2, falas[k], excecoes)
             if len(probs2) < len(probs):
-                avisos_escuta.append(f"{k}. transcrição refeita por trechos (no take inteiro o whisper perdeu: "
-                                     f"{'; '.join(p for p in probs if p not in probs2)})")
+                aviso_trechos_k = (f"{k}. transcrição refeita por trechos (no take inteiro o whisper perdeu: "
+                                   f"{'; '.join(p for p in probs if p not in probs2)})")
+                avisos_escuta.append(aviso_trechos_k)
                 words[k], ditos[k], probs, esc, aceitos = w2, " ".join(w for w, _, _ in w2), probs2, esc2, aceitos2
         if aceitos:
             rel.append(f"- Exceção autorizada por Luigi, take {k}: {'; '.join(aceitos)}; áudio original mantido, legenda do roteiro aprovado.")
@@ -1091,11 +1323,30 @@ def main():
                 else:
                     words[k], ditos[k], esc = w2, " ".join(w for w, _, _ in w2), esc2
                     takes = [(i, novo if i == k else g) for i, g in takes]
-                    aparados.append(f"{k}. {os.path.basename(f)}: cortado o que o Flow inventou ou repetiu: \"{fora}\"; ouvir a emenda")
+                    final_take_k = novo
+                    aparado_k = f"{k}. {os.path.basename(f)}: cortado o que o Flow inventou ou repetiu: \"{fora}\"; ouvir a emenda"
+                    aparados.append(aparado_k)
                     probs = []
+        if not probs and mtime_f3:
+            try:
+                fin_m, fin_sz = (mtime_f3, size_f3) if final_take_k == f else (os.stat(final_take_k).st_mtime_ns, os.stat(final_take_k).st_size)
+                fin_sha = conteudo_f3 if final_take_k == f else _assinatura_conteudo(final_take_k)
+                tmp_ap3 = f"{arq_ap3}.{os.getpid()}.tmp"
+                with open(tmp_ap3, "w", encoding="utf-8") as fh_ap3:
+                    json.dump({
+                        "file": real_f, "mtime_ns": mtime_f3, "size": size_f3, "sha256": conteudo_f3, "idioma": IDIOMA,
+                        "fala_norm": fala_norm, "exc_sig": exc_sig, "direto": eh_direto,
+                        "final_take": final_take_k, "final_mtime_ns": fin_m, "final_size": fin_sz, "final_sha256": fin_sha,
+                        "words": words[k], "ditos": ditos[k], "esc": esc, "aceitos": aceitos,
+                        "aparado": aparado_k, "aviso_trechos": aviso_trechos_k,
+                    }, fh_ap3, ensure_ascii=False)
+                os.replace(tmp_ap3, arq_ap3)
+            except Exception:
+                pass
         if probs:
             erros_fala.append(f"{k}. {os.path.basename(f)}: " + "; ".join(probs) + f' | ouvi "{ditos[k]}" | roteiro "{falas[k]}"')
         avisos_escuta += [f"{k}. escuta do whisper, conferir no vídeo: {e}" for e in esc]
+    log(f"   conferência 3/7: {diretos_100} takes diretos (100%), {retrans_small_isol} com small/retranscrição" + (f" ({reaproveitados_3} reaproveitados da 1ª passada)" if reaproveitados_3 else ""))
     rel.append(f"- Fala dos takes contra o roteiro, palavra por palavra: {'OK' if not erros_fala else 'FALHA'}")
     rel += [f"  - aparado: {x}" for x in aparados]
     rel += [f"  - aviso: {x}" for x in avisos_escuta]
@@ -1290,8 +1541,13 @@ def main():
 
     log("6/7 render final (1080x1920, um passe)")
     saida = f"{tmp}/{nome}_editado.mp4"
+    acelerar_final = os.environ.get("HIDRA_ACEL_11_NO_RENDER") == "1" and not a.sem_acelerar
     motor.render_final(base_final, lista_leg, mix_final, total, saida, flashes, selos, camadas,
-                       leg_y=banda_leg[0] if banda_leg else 0)
+                       leg_y=banda_leg[0] if banda_leg else 0, acelerar_1_1=acelerar_final)
+    if acelerar_final:
+        # O orquestrador só dispensa sua segunda passada após confirmação do render.
+        with open(f"{tmp}/acelerado_1_1.json", "w", encoding="utf-8") as marcador:
+            json.dump({"saida": saida, "fator": 1.1}, marcador)
     heard = ws
 
     log("7/7 conferências")
@@ -1325,7 +1581,8 @@ def main():
     rel += [f"- {k}: {'OK' if v else 'FALHA'}" for k, v in ok.items()]
     if sil: rel.append(f"  - silêncios: {sil}")
     if fant: rel.append(f"  - quadro fantasma em: {fant}s")
-    rel += [f"- Duração {total:.1f}s · {len(heard) / total:.2f} palavras/s · {len(segs)} trechos ({sum(1 for s in segs if s.get('mute'))} rampas) · {npag} legendas",
+    dur_saida = total / 1.1 if acelerar_final else total
+    rel += [f"- Duração {dur_saida:.1f}s · {len(heard) / dur_saida:.2f} palavras/s · {len(segs)} trechos ({sum(1 for s in segs if s.get('mute'))} rampas) · {npag} legendas",
             f"- Música: {os.path.basename(musica) + f' (a partir de {ini:.1f}s, cama base {MUSICA_DB} dB)' if musica else 'sem música'}" + ("; envelope editorial registrado acima" if PLANO_EDITORIAL and musica and "music" in PLANO_EDITORIAL else ""),
             f"- Estilo {estilo} · fala a {sp:.2f}x (alvo {alvo} palavras/s) · {'flash' if estilo == 'auraly' else 'light leak'} na entrada dos takes {leaks or 'nenhum'}; rampa nos takes {sorted(ramp)}" + (f"; legenda alta nos takes {up}" if estilo != "auraly" else "; selos 777/222"),
             f"- Arquivo: `{saida}` ({mb:.1f} MB) · tempo total {time.time() - t0:.0f}s",
