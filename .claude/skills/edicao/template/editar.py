@@ -1600,6 +1600,7 @@ def main():
     log("6/7 render final (1080x1920, um passe)")
     saida = f"{tmp}/{nome}_editado.mp4"
     acelerar_final = os.environ.get("HIDRA_ACEL_11_NO_RENDER") == "1" and not a.sem_acelerar
+    travas.validar_receita(oferta, estilo, com_selos, flashes, a.grao, selos)  # T5: Auraly = FityWell + selos; nunca outra coisa
     motor.render_final(base_final, lista_leg, mix_final, total, saida, flashes, selos, camadas,
                        leg_y=banda_leg[0] if banda_leg else 0, acelerar_1_1=acelerar_final)
     if acelerar_final:
@@ -1636,6 +1637,7 @@ def main():
         "Vídeo em 1080x1920": sh(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                                   "stream=width,height", "-of", "csv=p=0", saida]).strip() == "1080,1920",
         "Arquivo até 100 MB": mb <= 100,
+        "Receita da oferta (T5)": bool(com_selos) == travas.RECEITA[oferta]["selos"] and estilo == "fitwell",
     }
     rel += [f"- {k}: {'OK' if v else 'FALHA'}" for k, v in ok.items()]
     if sil: rel.append(f"  - silêncios: {sil}")

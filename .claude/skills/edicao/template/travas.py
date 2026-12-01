@@ -15,7 +15,7 @@ import time
 
 HIDRA = os.path.expanduser("~/Desktop/HIDRA")
 ESTILO_POR_PRODUTO = {"auraly": "auraly", "fitywell": "fitwell"}
-MAX_EDICOES = int(os.environ.get("EDICAO_MAX_SIMULTANEAS") or 2)
+MAX_EDICOES = int(os.environ.get("EDICAO_MAX_SIMULTANEAS") or 4)  # Luigi 30/11 21:39: até 4 simultâneas
 TIMEOUT_FFMPEG_S = int(os.environ.get("EDICAO_TIMEOUT_FFMPEG_S") or 900)
 DIR_VAGAS = "/tmp/edicao_vagas"
 # Palavras funcionais: o importador da HIDRA troca o texto INTEIRO; trocar uma delas estraga quase toda frase.
@@ -123,3 +123,33 @@ def aplicar_todas(pasta_takes, estilo_pedido=None):
 
 if __name__ == "__main__":
     print(aplicar_todas(sys.argv[1]))
+
+
+# T5 RECEITA (Luigi 30/11 21:38): Auraly = edição FityWell + selos 777/222 com emojis e contorno preto forte.
+# FityWell = FityWell puro, sem selos. Qualquer desvio reprova o vídeo.
+RECEITA = {
+    "auraly": {"estilo": "fitwell", "selos": True},
+    "fitywell": {"estilo": "fitwell", "selos": False},
+    "fitwell": {"estilo": "fitwell", "selos": False},
+}
+CONTORNO_SELO_MIN = 10  # px de traço preto sólido em volta dos números
+
+
+def validar_receita(oferta, estilo, com_selos, flashes, grao, selos_png=None):
+    """T5. Chamada antes do render final. Levanta TravaEditor se a edição fugir da receita da oferta."""
+    r = RECEITA.get(oferta)
+    if r is None:
+        raise TravaEditor("T5-RECEITA", f"oferta '{oferta}' sem receita definida")
+    erros = []
+    if estilo != r["estilo"]:
+        erros.append(f"estilo {estilo} (receita {r['estilo']})")
+    if bool(com_selos) != r["selos"]:
+        erros.append(f"selos {'sim' if com_selos else 'não'} (receita {'sim' if r['selos'] else 'não'})")
+    if flashes:
+        erros.append(f"flashes {list(flashes)} (receita: nenhum)")
+    if grao:
+        erros.append("grão ligado (receita: sem grão)")
+    if r["selos"] and (not selos_png or not os.path.isfile(selos_png)):
+        erros.append("selos.png não gerado")
+    if erros:
+        raise TravaEditor("T5-RECEITA", f"{oferta}: " + "; ".join(erros))
