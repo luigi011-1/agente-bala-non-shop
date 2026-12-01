@@ -29,6 +29,7 @@ except ImportError:
         os.execv(_VENV, [_VENV, os.path.abspath(__file__)] + sys.argv[1:])
 sys.path.insert(0, AQUI)
 import motor  # noqa: E402
+import travas  # noqa: E402
 import plano_editorial  # noqa: E402
 PLANO_EDITORIAL = None  # opt-in por produção, nunca herdado pela Auraly
 REPO = _REPO_ENV
@@ -1143,6 +1144,8 @@ def main():
     ap.add_argument("--fonte-pico", default="auto", help="auto, anton, serifada ou montserrat")
     ap.add_argument("--sem-zoom", action="store_true"); ap.add_argument("--grao", action="store_true")
     a = ap.parse_args()
+    # Travas T1-T3 (travas.py): oferta nunca mistura, trocas de escuta seguras, no máximo 2 edições simultâneas
+    a.estilo = travas.aplicar_todas(a.pasta, a.estilo) or a.estilo
     globals()["_CHECAGEM_ARQ"] = a.checagem
     globals()["PLANO_EDITORIAL"] = plano_editorial.carregar_plano(a.plano_editorial) if a.plano_editorial else None
     globals()["IDIOMA"] = a.idioma
@@ -1407,6 +1410,7 @@ def main():
     auraly = "auraly" in pasta.lower() or any("pipeline: auraly" in open(x, encoding="utf8", errors="ignore").read()
                                               for x in glob.glob(f"{pasta}/*.md"))
     estilo = a.estilo or ("auraly" if auraly else "fitwell")
+    auraly = estilo == "auraly"  # T1: o estilo travado pela oferta manda; nunca meio Auraly, meio FityWell
     if PLANO_EDITORIAL:
         plano_editorial.validar_contexto(PLANO_EDITORIAL, auraly, estilo)
         protegidos = {p["take"] for p in PLANO_EDITORIAL.get("protected_intervals", [])}

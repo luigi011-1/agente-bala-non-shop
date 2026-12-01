@@ -37,6 +37,10 @@ Item da fila (`FILA_EDICAO.json`): takes_folder, production, report_folder (RELA
 - Não decidir "aceitar do jeito que tá" no lugar do Luigi: palavra faltando sem autorização dele = `BLOCKED_TAKE`.
 - Não alterar outros itens da fila, só o seu; releia o JSON antes de gravar.
 - Não alterar `editar.py`, `auto.py` nem as regras do repo.
+- HIDRA: não cortar take em `videos.nosync/<lote>/_takes/<video>/`. O `edicao.py` recopia a cena original a cada edição e o corte some. Corte na cena fonte `videos.nosync/<lote>/<video>/cNN.mp4`, com a original guardada em `videos.nosync/_quarentena_<data>_<motivo>/` (lição de 30/11/2026).
+- Sem pausa entre a palavra certa e a inventada (o corte leva a palavra junto): não corte, mande a cena de volta ao Flow.
+- Não colocar `trocas_escuta` com palavra funcional solta (in, to, and, the...): o importador troca o texto inteiro e reprova cena boa. Só frase inteira (ex.: `"and comment": ["in comment"]`). A trava T2 do editor barra isso.
+- Não rodar Whisper pesado em paralelo com a produção rodando (Flow + edição contínua): espere uma janela ou avise o coordenador.
 
 ## Fim
 Resolveu tudo → `editing_status: PENDING` (a fila reedita no próximo lote). Senão → `BLOCKED_TAKE`.

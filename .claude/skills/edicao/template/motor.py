@@ -12,6 +12,8 @@ import os
 import re
 import subprocess
 import sys
+
+TIMEOUT_FFMPEG_S = int(os.environ.get("EDICAO_TIMEOUT_FFMPEG_S") or 900)
 import threading
 import wave
 
@@ -46,13 +48,18 @@ def _sh(cmd):
     libx264 em vez de derrubar o vídeo inteiro."""
     if cmd and cmd[0] == "ffmpeg" and "-nostdin" not in cmd:
         cmd = [cmd[0], "-nostdin", *cmd[1:]]
+    # T4: nenhum ffmpeg espera para sempre (decoder/encoder de hardware ocupado pelo Flow/AdsPower travava 40 min)
+    limite = TIMEOUT_FFMPEG_S if cmd and cmd[0] in ("ffmpeg", "ffprobe") else None
     try:
-        return subprocess.run(cmd, check=True, capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout
-    except subprocess.CalledProcessError:
+        return subprocess.run(cmd, check=True, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                              timeout=limite).stdout
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as erro:
         if not (cmd and cmd[0] == "ffmpeg" and "videotoolbox" in " ".join(cmd)):
             raise
-        print("[aviso] VideoToolbox falhou; refazendo este passo em libx264", flush=True)
-        return subprocess.run(_sem_vt(cmd), check=True, capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout
+        motivo = "passou do tempo limite" if isinstance(erro, subprocess.TimeoutExpired) else "falhou"
+        print(f"[aviso] VideoToolbox {motivo}; refazendo este passo em libx264", flush=True)
+        return subprocess.run(_sem_vt(cmd), check=True, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                              timeout=limite).stdout
 
 
 def _dur(f):
