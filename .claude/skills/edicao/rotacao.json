@@ -8569,6 +8569,26 @@
    "legenda": "padrao",
    "sfx": "cinema",
    "fonte_pico": "montserrat"
+  },
+  "hidra_L-20261130-120547-002/L-20261130-120547-002__Lucille73": {
+   "legenda": "caption-highlight",
+   "sfx": "pop",
+   "fonte_pico": "anton"
+  },
+  "hidra_L-20261130-120547-001/L-20261130-120547-001__Gus19": {
+   "legenda": "caption-pill-karaoke",
+   "sfx": "brilho",
+   "fonte_pico": "montserrat"
+  },
+  "hidra_L-20261130-120602-001/L-20261130-120602-001__AuralyE2V05A": {
+   "legenda": "padrao",
+   "sfx": "sutil",
+   "fonte_pico": "anton"
+  },
+  "hidra_L-20261130-120602-002/L-20261130-120602-002__AuralyE2V05B": {
+   "legenda": "caption-highlight",
+   "sfx": "cinema",
+   "fonte_pico": "montserrat"
   }
  }
 }
