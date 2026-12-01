@@ -599,7 +599,7 @@ def png_selos(caminho):
             if f is None:
                 continue
             if f is ft:
-                d.text((x, 10), t, font=f, fill=(255, 255, 255, 255), stroke_width=4, stroke_fill=(0, 0, 0, 120))
+                d.text((x, 10), t, font=f, fill=(255, 255, 255, 255), stroke_width=10, stroke_fill=(0, 0, 0, 255))  # contorno preto forte (Luigi 30/11)
             elif t == "🇺🇸":
                 # Pillow/Apple Color Emoji pode medir a bandeira e não desenhá-la.
                 # Desenho raster do mesmo símbolo, na mesma caixa, mantém posição e tamanho do selo.

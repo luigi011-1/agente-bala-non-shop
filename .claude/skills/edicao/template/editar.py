@@ -1411,6 +1411,11 @@ def main():
                                               for x in glob.glob(f"{pasta}/*.md"))
     estilo = a.estilo or ("auraly" if auraly else "fitwell")
     auraly = estilo == "auraly"  # T1: o estilo travado pela oferta manda; nunca meio Auraly, meio FityWell
+    # Luigi 30/11 21:33: Auraly = edição FityWell (legenda, ritmo, acabamento rápido, sem HyperFrames de grão/flash)
+    # + SÓ os selos 777/222 com emojis. FityWell nunca leva selos. Oferta continua travada pela T1.
+    oferta = estilo
+    com_selos = oferta == "auraly"
+    estilo = "fitwell"
     if PLANO_EDITORIAL:
         plano_editorial.validar_contexto(PLANO_EDITORIAL, auraly, estilo)
         protegidos = {p["take"] for p in PLANO_EDITORIAL.get("protected_intervals", [])}
@@ -1557,7 +1562,7 @@ def main():
     lista_leg = motor.faixa_legendas(eventos, total, tmp, banda=banda_leg)
     flashes = [max(0, x["o"] - 0.12) for i, x in enumerate(segs) if i > 0 and segs[i - 1]["k"] != x["k"] and x["k"] in leaks]
     selos = None
-    if estilo == "auraly":
+    if com_selos:
         selos = f"{tmp}/selos.png"; motor.png_selos(selos)
     musica = None if a.sem_musica else escolher_musica(a.musica, os.path.basename(pasta))
     ini = mixar(f"{tmp}/voz.wav", musica, total, f"{tmp}/assets/mix.wav")
@@ -1638,6 +1643,7 @@ def main():
     dur_saida = total / 1.1 if acelerar_final else total
     rel += [f"- Duração {dur_saida:.1f}s · {len(heard) / dur_saida:.2f} palavras/s · {len(segs)} trechos ({sum(1 for s in segs if s.get('mute'))} rampas) · {npag} legendas",
             f"- Música: {os.path.basename(musica) + f' (a partir de {ini:.1f}s, cama base {MUSICA_DB} dB)' if musica else 'sem música'}" + ("; envelope editorial registrado acima" if PLANO_EDITORIAL and musica and "music" in PLANO_EDITORIAL else ""),
+            f"- Oferta {oferta} · selos 777/222 {'sim' if com_selos else 'não'}",
             f"- Estilo {estilo} · fala a {sp:.2f}x (alvo {alvo} palavras/s) · {'flash' if estilo == 'auraly' else 'light leak'} na entrada dos takes {leaks or 'nenhum'}; rampa nos takes {sorted(ramp)}" + (f"; legenda alta nos takes {up}" if estilo != "auraly" else "; selos 777/222"),
             f"- Arquivo: `{saida}` ({mb:.1f} MB) · tempo total {time.time() - t0:.0f}s",
             "- Olhar antes de entregar: `cortes.png` (pulo) e `legendas.png` (nada sobre rosto ou herói)"]
