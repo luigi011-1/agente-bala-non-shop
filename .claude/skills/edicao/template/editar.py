@@ -45,6 +45,9 @@ PAD_OUT_FIM = 0.25  # folga após a ÚLTIMA palavra de cada take (final de palav
 INSERT = 2.5  # segundos do insert mudo (antes da aceleração); --insert 0 = inteiro
 IDIOMA = "en"
 LEGENDA_DINAMICA = True  # Luigi, 2026-10-13: legenda mais dinâmica (Montserrat caixa alta, palavra ativa amarela)
+# Luigi, 2026-12-01: Auraly sempre com trilha baixa, revezando as faixas desta pasta (fora do git: o repo é público)
+MUSICAS_AURALY = os.environ.get("EDICAO_MUSICAS_AURALY") or os.path.expanduser("~/Desktop/HIDRA/sistema/dados/musicas_auraly")
+MUSICA_AURALY_DB = -15
 MUSICA_DB = -18  # Luigi, 2026-10-10: -18 dB (cama do media-use da HyperFrames, 0,12) aprovado; -25 sumia, -10 atrapalhou a fala
 
 
@@ -1014,7 +1017,20 @@ def escolher_musica(nome, chave):
         return c[0]
     return faixas[int(hashlib.md5(chave.encode()).hexdigest(), 16) % len(faixas)]  # fixa por produção
 
-def mixar(voz, musica, total, saida):
+def escolher_musica_auraly(chave):
+    faixas = sorted(glob.glob(f"{glob.escape(MUSICAS_AURALY)}/*.mp3"))
+    if not faixas: sys.exit(f"Auraly exige trilha e não há .mp3 em {MUSICAS_AURALY}")
+    # reveza pelo número do vídeo: lote + posição (L-AAAAMMDD-HHMMSS-NNN)
+    return faixas[sum(int(x) for x in re.findall(r"\d+", chave)) % len(faixas)]
+
+def trilha_da_oferta(oferta, sem_musica, nome, chave):
+    """(faixa ou None, volume em dB). Auraly ignora o --sem-musica que a HIDRA manda para todas as ofertas."""
+    if oferta == "auraly":
+        return escolher_musica_auraly(chave), MUSICA_AURALY_DB
+    return (None if sem_musica else escolher_musica(nome, chave)), MUSICA_DB
+
+def mixar(voz, musica, total, saida, db=None):
+    db = MUSICA_DB if db is None else db
     if PLANO_EDITORIAL and musica and "music" in PLANO_EDITORIAL:
         ini = plano_editorial.music_start_seconds(PLANO_EDITORIAL)
         if ini >= dur(musica):
@@ -1036,7 +1052,7 @@ def mixar(voz, musica, total, saida):
     ini = float(m.group(1)) if m else 0.0  # pula silêncio de abertura da faixa
     # voz já em -14 LUFS; música normalizada em -14 LUFS e baixada 18 dB = 18 dB abaixo da voz, sempre
     sh(["ffmpeg", "-y", "-loglevel", "error", "-i", voz, "-ss", f"{ini:.2f}", "-i", musica, "-filter_complex",
-        f"[1:a]loudnorm=I=-14:TP=-2:LRA=11,volume={MUSICA_DB}dB,aformat=sample_rates=44100:channel_layouts=mono,"
+        f"[1:a]loudnorm=I=-14:TP=-2:LRA=11,volume={db}dB,aformat=sample_rates=44100:channel_layouts=mono,"
         f"atrim=0:{total:.3f},afade=t=in:d=0.3,afade=t=out:st={total - 0.8:.2f}:d=0.8[m];"
         f"[0:a][m]amix=inputs=2:normalize=0,atrim=0:{total:.3f},alimiter=limit=0.95[o]",
         "-map", "[o]", "-ar", "44100", "-ac", "1", saida])
@@ -1564,8 +1580,8 @@ def main():
     selos = None
     if com_selos:
         selos = f"{tmp}/selos.png"; motor.png_selos(selos)
-    musica = None if a.sem_musica else escolher_musica(a.musica, os.path.basename(pasta))
-    ini = mixar(f"{tmp}/voz.wav", musica, total, f"{tmp}/assets/mix.wav")
+    musica, musica_db = trilha_da_oferta(oferta, a.sem_musica, a.musica, os.path.basename(os.path.normpath(pasta)))
+    ini = mixar(f"{tmp}/voz.wav", musica, total, f"{tmp}/assets/mix.wav", musica_db)
 
     json.dump(ws, open(f"{tmp}/palavras_saida.json", "w"))  # para rodar acabamento.py sozinho depois
     base_final, mix_final, camadas = f"{tmp}/assets/base.mp4", f"{tmp}/assets/mix.wav", []
@@ -1644,7 +1660,7 @@ def main():
     if fant: rel.append(f"  - quadro fantasma em: {fant}s")
     dur_saida = total / 1.1 if acelerar_final else total
     rel += [f"- Duração {dur_saida:.1f}s · {len(heard) / dur_saida:.2f} palavras/s · {len(segs)} trechos ({sum(1 for s in segs if s.get('mute'))} rampas) · {npag} legendas",
-            f"- Música: {os.path.basename(musica) + f' (a partir de {ini:.1f}s, cama base {MUSICA_DB} dB)' if musica else 'sem música'}" + ("; envelope editorial registrado acima" if PLANO_EDITORIAL and musica and "music" in PLANO_EDITORIAL else ""),
+            f"- Música: {os.path.basename(musica) + f' (a partir de {ini:.1f}s, cama base {musica_db} dB)' if musica else 'sem música'}" + ("; envelope editorial registrado acima" if PLANO_EDITORIAL and musica and "music" in PLANO_EDITORIAL else ""),
             f"- Oferta {oferta} · selos 777/222 {'sim' if com_selos else 'não'}",
             f"- Estilo {estilo} · fala a {sp:.2f}x (alvo {alvo} palavras/s) · {'flash' if estilo == 'auraly' else 'light leak'} na entrada dos takes {leaks or 'nenhum'}; rampa nos takes {sorted(ramp)}" + (f"; legenda alta nos takes {up}" if estilo != "auraly" else "; selos 777/222"),
             f"- Arquivo: `{saida}` ({mb:.1f} MB) · tempo total {time.time() - t0:.0f}s",

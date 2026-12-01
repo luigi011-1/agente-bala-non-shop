@@ -691,8 +691,10 @@ def variacao(nome):
         return reg["videos"][nome]
 
 
-# Luigi, 2026-10-13 (velocidade): sem palavra atrás do avatar; o zoom nos picos continua.
+# Luigi, 2026-10-13 (velocidade): sem palavra atrás do avatar.
 PALAVRA_ATRAS = False
+# TRAVA (Luigi, 2026-12-01): zoom de pico DESLIGADO PARA SEMPRE, só gastava tempo de edição. Não religar sem ordem dele.
+ZOOM_LIBERADO = False
 SEM_SFX = True  # Luigi, 2026-10-13: efeitos sonoros repetitivos; fica só a música de fundo
 
 
@@ -704,7 +706,9 @@ def aplicar(tmp, ws, segs, total, estilo, flashes=(), forcados=None, zoom=True, 
     base = f"{tmp}/assets/base.mp4"
     mudos = {s["k"] for s in segs} - {s["k"] for s in segs if not s.get("mute")} if segs else set()
     trocas = [s["o"] for i, s in enumerate(segs) if i and segs[i - 1]["k"] != s["k"]] if segs else []
-    picos = escolher_picos(ws, total, mudos, forcados)
+    zoom = zoom and ZOOM_LIBERADO
+    # sem zoom e sem palavra atrás, não há o que fazer num pico
+    picos = escolher_picos(ws, total, mudos, forcados) if (zoom or PALAVRA_ATRAS) else []
     rel = []
     pw = None
     if picos:
