@@ -8489,6 +8489,86 @@
    "legenda": "caption-pill-karaoke",
    "sfx": "cinema",
    "fonte_pico": "montserrat"
+  },
+  "hidra_L-20261130-120603-4-001/L-20261130-120603-4-001__AuralyE1V4A1": {
+   "legenda": "padrao",
+   "sfx": "pop",
+   "fonte_pico": "anton"
+  },
+  "hidra_L-20261130-120603-4-002/L-20261130-120603-4-002__AuralyE1V4A2": {
+   "legenda": "caption-highlight",
+   "sfx": "brilho",
+   "fonte_pico": "montserrat"
+  },
+  "hidra_L-20261130-120602-2-001/L-20261130-120602-2-001__AuralyE2V06A": {
+   "legenda": "caption-pill-karaoke",
+   "sfx": "sutil",
+   "fonte_pico": "anton"
+  },
+  "hidra_L-20261130-120603-3-002/L-20261130-120603-3-002__AuralyE1V3A2": {
+   "legenda": "padrao",
+   "sfx": "cinema",
+   "fonte_pico": "montserrat"
+  },
+  "hidra_L-20261130-120602-2-002/L-20261130-120602-2-002__AuralyE2V06B": {
+   "legenda": "caption-highlight",
+   "sfx": "pop",
+   "fonte_pico": "anton"
+  },
+  "hidra_L-20261130-120602-3-001/L-20261130-120602-3-001__AuralyE2V07A": {
+   "legenda": "caption-pill-karaoke",
+   "sfx": "brilho",
+   "fonte_pico": "montserrat"
+  },
+  "hidra_L-20261130-120603-2-001/L-20261130-120603-2-001__AuralyE1V2A1": {
+   "legenda": "padrao",
+   "sfx": "sutil",
+   "fonte_pico": "anton"
+  },
+  "hidra_L-20261130-120603-2-002/L-20261130-120603-2-002__AuralyE1V2A2": {
+   "legenda": "caption-highlight",
+   "sfx": "cinema",
+   "fonte_pico": "montserrat"
+  },
+  "hidra_L-20261130-120603-3-001/L-20261130-120603-3-001__AuralyE1V3A1": {
+   "legenda": "caption-pill-karaoke",
+   "sfx": "pop",
+   "fonte_pico": "anton"
+  },
+  "hidra_L-20261130-120602-3-002/L-20261130-120602-3-002__AuralyE2V07B": {
+   "legenda": "padrao",
+   "sfx": "brilho",
+   "fonte_pico": "montserrat"
+  },
+  "hidra_L-20261130-120603-001/L-20261130-120603-001__AuralyE1V1A1": {
+   "legenda": "caption-highlight",
+   "sfx": "sutil",
+   "fonte_pico": "anton"
+  },
+  "hidra_L-20261130-120603-002/L-20261130-120603-002__AuralyE1V1A2": {
+   "legenda": "caption-pill-karaoke",
+   "sfx": "cinema",
+   "fonte_pico": "montserrat"
+  },
+  "hidra_L-20261130-120602-4-001/L-20261130-120602-4-001__AuralyE2V08A": {
+   "legenda": "padrao",
+   "sfx": "pop",
+   "fonte_pico": "anton"
+  },
+  "hidra_L-20261130-120602-4-002/L-20261130-120602-4-002__AuralyE2V08B": {
+   "legenda": "caption-highlight",
+   "sfx": "brilho",
+   "fonte_pico": "montserrat"
+  },
+  "hidra_L-20261130-120551-001/L-20261130-120551-001__Ray22": {
+   "legenda": "caption-pill-karaoke",
+   "sfx": "sutil",
+   "fonte_pico": "anton"
+  },
+  "hidra_L-20261130-120551-002/L-20261130-120551-002__Amber86": {
+   "legenda": "padrao",
+   "sfx": "cinema",
+   "fonte_pico": "montserrat"
   }
  }
 }
