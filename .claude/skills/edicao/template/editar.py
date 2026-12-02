@@ -1020,8 +1020,18 @@ def escolher_musica(nome, chave):
 def escolher_musica_auraly(chave):
     faixas = sorted(glob.glob(f"{glob.escape(MUSICAS_AURALY)}/*.mp3"))
     if not faixas: sys.exit(f"Auraly exige trilha e não há .mp3 em {MUSICAS_AURALY}")
+    # Luigi, 02/12/2026: principais sao Interstellar (Cornfield Chase) e Runaway, revezando bastante
+    principais = [f for f in faixas if any(k in os.path.basename(f).lower() for k in ("interstellar", "cornfield", "runaway"))]
+    outras = [f for f in faixas if f not in principais]
+    pool = []
+    if principais:
+        for _ in range(4):
+            pool.extend(principais)
+    pool.extend(outras)
+    if not pool:
+        pool = faixas
     # reveza pelo número do vídeo: lote + posição (L-AAAAMMDD-HHMMSS-NNN)
-    return faixas[sum(int(x) for x in re.findall(r"\d+", chave)) % len(faixas)]
+    return pool[sum(int(x) for x in re.findall(r"\d+", chave)) % len(pool)]
 
 def trilha_da_oferta(oferta, sem_musica, nome, chave):
     """(faixa ou None, volume em dB). Auraly ignora o --sem-musica que a HIDRA manda para todas as ofertas."""
