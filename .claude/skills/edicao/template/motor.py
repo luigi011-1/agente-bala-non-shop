@@ -579,6 +579,11 @@ def png_auraly(pos, visiveis, caminho):
     _desenhar([pos[j] for j in sorted(pos) if j < visiveis]).save(caminho)
 
 
+# Luigi 02/12/2026: selos 777/222 maiores (números e emojis) para ficarem mais visíveis: antes 48 px, agora 68 px
+# (a fonte é desenhada em 160 px e reduzida a ALTURA_SELO_PX/160). O contorno preto sólido (stroke 10) escala junto.
+ALTURA_SELO_PX = 68
+
+
 def png_selos(caminho):
     """Selos 777 (direita, altura do rosto) e 222 (esquerda, altura do peito) de todo vídeo Auraly."""
     from PIL import Image, ImageDraw, ImageFont
@@ -623,7 +628,7 @@ def png_selos(caminho):
             else:
                 d.text((x, 0), t, font=f, embedded_color=True)
             x += int(f.getlength(t)) + 10
-        return tela.resize((int(tela.width * 48 / 160), int(tela.height * 48 / 160)))
+        return tela.resize((int(tela.width * ALTURA_SELO_PX / 160), int(tela.height * ALTURA_SELO_PX / 160)))
     s1, s2 = selo("🇺🇸", "777", "🇺🇸"), selo("🔮", "222", "🔮")
     img.alpha_composite(s1, (W - s1.width - 56, 420))
     img.alpha_composite(s2, (56, 1310))
