@@ -28,6 +28,7 @@ except ImportError:
     if os.path.exists(_VENV) and os.path.realpath(sys.executable) != os.path.realpath(_VENV):
         os.execv(_VENV, [_VENV, os.path.abspath(__file__)] + sys.argv[1:])
 sys.path.insert(0, AQUI)
+import legenda_padrao  # noqa: E402  (legenda unica do Luigi, 17/12/2026)
 import motor  # noqa: E402
 import travas  # noqa: E402
 import plano_editorial  # noqa: E402
@@ -1288,7 +1289,7 @@ def main():
     t_produto = takes_com_produto(pasta)
     produto = {i for i, f in takes if (int(pos[f] + 0.5) if f in pos else numero(f)) in t_produto}
     if produto:
-        rel.append(f"- Produto em quadro nos takes {sorted(t_produto)}: legenda abaixo dele (topo {PRODUTO_TOPO} px)")
+        rel.append(f"- Produto em quadro nos takes {sorted(t_produto)}: legenda PADRAO fixa (legenda_padrao.py, 64% da altura): conferir no olho se cobre o produto")
 
     log("3/7 conferindo a fala de cada take, palavra por palavra")
     erros_fala, aparados, avisos_escuta = [], [], []
@@ -1510,80 +1511,31 @@ def main():
     inserts = {x["k"] for x in segs} - {x["k"] for x in segs if not x.get("mute")}
     eventos, duracoes = [], []
     banda_leg = None
-    if estilo == "auraly":
-        pages, cur = [], []
-        for i, w in enumerate(ws):
-            cur.append(w); nx = ws[i + 1] if i + 1 < len(ws) else None
-            if (not nx or len(cur) >= 4 or re.search(r"[.!?]$", w["w"]) or (re.search(r",$", w["w"]) and len(cur) >= 2)
-                    or nx["k"] != w["k"]):
-                pages.append(cur); cur = []
-        pages = juntar_curtas(pages)
-        for n, p in enumerate(pages):
-            st = p[0]["t"] if PLANO_EDITORIAL else (0 if n == 0 else p[0]["t"]); en = pages[n + 1][0]["t"] if n < len(pages) - 1 else total
-            en = min([en] + [x["o"] for x in segs if x["k"] in inserts and x["o"] > st + 0.01])
-            if PLANO_EDITORIAL:
-                en = min([en] + [x["o"] for x in segs if x["k"] != p[0]["k"] and x["o"] > st + 0.01])
-            big = palavra_chave(p, n)
-            pos = motor.layout_auraly([re.sub(r"[.,!?;:]$", "", w["w"]).lower() for w in p], big, topo=a.legenda_topo)
-            for j in range(len(p)):
-                a2 = st if j == 0 else max(st, p[j]["t"] - 0.03)
-                b2 = en if j == len(p) - 1 else max(a2, p[j + 1]["t"] - 0.03)
-                png = f"{tmp}/leg_{n:03d}_{j}.png"
-                motor.png_auraly(pos, j + 1, png)
-                eventos.append((a2, b2, png))
-            duracoes.append(en - st)
-    else:
-        pages, cur = [], []
-        for i, w in enumerate(ws):
-            cur.append(w); nx = ws[i + 1] if i + 1 < len(ws) else None
-            if (not nx or len(cur) >= (PLANO_EDITORIAL.get("captions", {}).get("max_words", 3) if PLANO_EDITORIAL else 3) or re.search(r"[.!?]$", w["w"]) or (re.search(r",$", w["w"]) and len(cur) >= 2)
-                    or nx["k"] != w["k"]):
-                pages.append(cur); cur = []
-        pages = juntar_curtas(pages)
-        pos_legenda = PLANO_EDITORIAL.get("captions", {}) if PLANO_EDITORIAL else {}
-        topos_pag = []
-        for p in pages:
-            topo_leg = pos_legenda.get("hero_top", 760) if p[0]["k"] in up else pos_legenda.get("top", 880)
-            if p[0]["k"] in produto:
-                topo_leg = PRODUTO_TOPO
-            if a.legenda_fixa:
-                fixa = a.legenda_gancho if (a.legenda_gancho and p[0]["k"] in up) else a.legenda_fixa
-                topo_leg = max(topo_leg, fixa) if p[0]["k"] in produto else fixa
-            topos_pag.append(topo_leg)
-        if topos_pag:
-            y0_leg = max(0, (min(topos_pag) - 50) // 2 * 2)
-            y1_leg = min(H, (max(topos_pag) + 290 + 1) // 2 * 2)
-            banda_leg = (y0_leg, max(2, y1_leg - y0_leg))
-        tarefas_png = []
-        inicio_fala_real = next((float(x["o"]) for x in segs if not x.get("mute")), 0.0)
-        for n, (p, topo_leg) in enumerate(zip(pages, topos_pag)):
-            st = p[0]["t"] if PLANO_EDITORIAL else (inicio_fala_real if n == 0 else p[0]["t"]); en = pages[n + 1][0]["t"] if n < len(pages) - 1 else total
-            en = min([en] + [x["o"] for x in segs if x["k"] in inserts and x["o"] > st + 0.01])
-            if PLANO_EDITORIAL:
-                en = min([en] + [x["o"] for x in segs if x["k"] != p[0]["k"] and x["o"] > st + 0.01])
-            txt = " ".join(re.sub(r"[.,!?]$", "", w["w"]) for w in p).lower()
-            png = f"{tmp}/leg_{n:03d}.png"
-            if LEGENDA_DINAMICA:  # palavra falada em amarelo, troca no tempo da fala
-                pal = [re.sub(r"[.,!?;:]$", "", w["w"]) for w in p]
-                for j in range(len(p)):
-                    a2 = st if j == 0 else max(st, p[j]["t"] - 0.03)
-                    b2 = en if j == len(p) - 1 else max(a2, p[j + 1]["t"] - 0.03)
-                    pj = f"{tmp}/leg_{n:03d}_{j}.png"
-                    tarefas_png.append((True, pal, j, topo_leg, pj, a.legenda_tam, banda_leg))
-                    eventos.append((a2, b2, pj))
-            else:
-                tarefas_png.append((False, txt, 0, topo_leg, png, a.legenda_tam, banda_leg))
-                eventos.append((st, en, png))
-            duracoes.append(en - st)
-        if tarefas_png:
-            def _gerar_png(t_arg):
-                din, tx_p, j_i, tp_l, cam_p, tm_l, bd_l = t_arg
-                if din:
-                    motor.png_dinamica(tx_p, j_i, tp_l, cam_p, tam=tm_l, banda=bd_l)
-                else:
-                    motor.png_fitwell(tx_p, tp_l, cam_p, banda=bd_l)
-            with cf.ThreadPoolExecutor(max_workers=4) as ex_png:
-                list(ex_png.map(_gerar_png, tarefas_png))
+    # Luigi, 2026-12-17: LEGENDA PADRAO UNICA (legenda_padrao.py) para FityWell e Auraly, em toda a producao:
+    # ate 3 palavras por tela, troca seca, 64% da altura, SF 70/46 px, branca com sombra. Sem karaoke, sem amarelo,
+    # sem palavra-chave gigante, sem posicao por take (o heroi/rosto e conferido no olho, nao deslocando a legenda).
+    pages, cur = [], []
+    for i, w in enumerate(ws):
+        cur.append(w); nx = ws[i + 1] if i + 1 < len(ws) else None
+        if (not nx or len(cur) >= legenda_padrao.MAX_PALAVRAS or re.search(r"[.!?]$", w["w"])
+                or (re.search(r",$", w["w"]) and len(cur) >= 2) or nx["k"] != w["k"]):
+            pages.append(cur); cur = []
+    pages = juntar_curtas(pages)
+    banda_leg = legenda_padrao.BANDA
+    inicio_fala_real = next((float(x["o"]) for x in segs if not x.get("mute")), 0.0)
+    for n, p in enumerate(pages):
+        if estilo == "auraly":
+            st = p[0]["t"] if PLANO_EDITORIAL else (0 if n == 0 else p[0]["t"])
+        else:
+            st = p[0]["t"] if PLANO_EDITORIAL else (inicio_fala_real if n == 0 else p[0]["t"])
+        en = pages[n + 1][0]["t"] if n < len(pages) - 1 else total
+        en = min([en] + [x["o"] for x in segs if x["k"] in inserts and x["o"] > st + 0.01])
+        if PLANO_EDITORIAL:
+            en = min([en] + [x["o"] for x in segs if x["k"] != p[0]["k"] and x["o"] > st + 0.01])
+        png = f"{tmp}/leg_{n:03d}.png"
+        legenda_padrao.png([w["w"] for w in p], png, banda=banda_leg)
+        eventos.append((st, en, png))
+        duracoes.append(en - st)
     npag = len(pages)
     lista_leg = motor.faixa_legendas(eventos, total, tmp, banda=banda_leg)
     flashes = [max(0, x["o"] - 0.12) for i, x in enumerate(segs) if i > 0 and segs[i - 1]["k"] != x["k"] and x["k"] in leaks]
@@ -1600,7 +1552,7 @@ def main():
         import acabamento
         var = acabamento.variacao(f"{os.path.basename(pasta)}/{nome}")
         # Luigi, 2026-10-13 (velocidade): legenda padrão (Pillow, sem render HyperFrames) no lugar do rodízio
-        a.legenda = "padrao" if a.legenda == "auto" else a.legenda
+        a.legenda = "padrao"  # Luigi, 2026-12-17: so existe a legenda padrao (legenda_padrao.py)
         a.sfx = "nenhum" if a.sfx == "auto" else a.sfx  # Luigi, 2026-10-13: só música de fundo
         a.fonte_pico = var["fonte_pico"] if a.fonte_pico == "auto" else a.fonte_pico
         rel.append(f"- Variação deste vídeo (rodízio): legenda {a.legenda} · SFX {a.sfx} · fonte do pico {a.fonte_pico}")
